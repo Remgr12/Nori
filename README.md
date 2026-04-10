@@ -11,9 +11,30 @@ Nori started as a simple Discord bot and evolved into a full-featured ecosystem 
 ## Quick Start
 
 - [Add Bot to Discord](https://discord.com/api/oauth2/authorize?client_id=873677970928193568&permissions=277028662336&scope=bot)
+- [Run Zulip Bot Runtime](src/bot/nori_zulip.py)
 - [Visit Web Interface](https://nori.fish)
 - [View API Documentation](https://nori.fish/docs/)
 - [Join Community Discord](https://discord.gg/eDssA6Jbwd)
+
+### Zulip runtime setup
+
+Use `src/bot/nori_zulip.py` on this branch to run Nori on Zulip.
+
+1. Install dependencies: `pip install -r src/bot/requirements-zulip.txt`
+2. Set `ZULIP_EMAIL`, `ZULIP_API_KEY`, `ZULIP_SITE` in your environment (or `~/.env`)
+3. Start the bot: `python src/bot/nori_zulip.py`
+
+Supported commands:
+
+- `!help`
+- `!ping`
+- `!nori`
+- `!player <username>`
+- `!guild <prefix_or_name>`
+- `!uptime`
+- `!soul`
+- `!hq links=<n> ext=<n> [damage=11] [attack=11] [hp=11] [defense=11]`
+- `!tower links=<n> [damage=11] [attack=11] [hp=11] [defense=11]`
 
 ## Features
 

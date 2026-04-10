@@ -6,14 +6,14 @@ This directory contains the three main components of the Nori project. Each comp
 
 ```
 src/
-├── bot/          # Discord/Kook bot implementation
+├── bot/          # Discord/Kook/Zulip bot implementation
 ├── web/          # Web application frontend
 └── db/           # Database and backend services
 ```
 
 ## Bot (`bot/`)
 
-The bot component is a multi-platform chat bot built with Python, providing Wynncraft-related commands and utilities through Discord and Kook platforms.
+The bot component is a multi-platform chat bot built with Python, providing Wynncraft-related commands and utilities through Discord, Kook, and Zulip platforms.
 
 ### Technology Stack
 - **Framework**: Hikari + Lightbulb (Discord.py alternative)
@@ -26,6 +26,7 @@ The bot component is a multi-platform chat bot built with Python, providing Wynn
 
 ### Main Components
 - **`nori_bot.py`** - Main bot entry point and initialization
+- **`nori_zulip.py`** - Zulip runtime entry point
 - **`lib/commands/`** - Command handlers for various features
   - `items.py` - Item-related commands (search, analysis, price checking)
   - `wynn_stats.py` - Player and guild statistics commands
@@ -177,4 +178,3 @@ See individual component directories for more specific development instructions.
 - Development and testing utilities are available in `db/tester/`
 - All components share configuration through environment variables
 - API documentation is available at [nori.fish/docs/](https://nori.fish/docs/)
-
