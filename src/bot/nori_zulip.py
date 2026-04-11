@@ -1756,7 +1756,11 @@ class NoriZulipBot:
 
 
 def main() -> None:
-    load_dotenv(os.path.expanduser("~/.env"))
+    project_env = Path(__file__).resolve().parents[2] / ".env"
+    if project_env.exists():
+        load_dotenv(project_env)
+    else:
+        load_dotenv(os.path.expanduser("~/.env"))
 
     email = os.getenv("ZULIP_EMAIL")
     api_key = os.getenv("ZULIP_API_KEY")

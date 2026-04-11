@@ -21,7 +21,7 @@ Nori started as a simple Discord bot and evolved into a full-featured ecosystem 
 Use `src/bot/nori_zulip.py` on this branch to run Nori on Zulip.
 
 1. Install dependencies: `pip install -r src/bot/requirements-zulip.txt`
-2. Set `ZULIP_EMAIL`, `ZULIP_API_KEY`, `ZULIP_SITE` in your environment (or `~/.env`)
+2. Set `ZULIP_EMAIL`, `ZULIP_API_KEY`, `ZULIP_SITE` in `.env` at the project root (fallback: `~/.env`)
 3. Start the bot: `python src/bot/nori_zulip.py`
 
 Supported commands:
