@@ -24,6 +24,8 @@ Use `src/bot/nori_zulip.py` on this branch to run Nori on Zulip.
 2. Set `ZULIP_EMAIL`, `ZULIP_API_KEY`, `ZULIP_SITE` in `.env` at the project root (fallback: `~/.env`)
 3. Start the bot: `python src/bot/nori_zulip.py`
 
+You can run commands with the configured prefix (default `!`) or by mentioning the bot at the start of the message (for example `@**Nori** help`).
+
 Supported commands:
 
 - `!help`

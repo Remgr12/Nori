@@ -112,6 +112,23 @@ PROFESSION_LABELS = {
 }
 
 KNOWN_LOOTPOOL_KEYS = {"Shiny", "Mythic", "Fabled", "Legendary", "Rare", "Unique", "Misc"}
+NORI_COMMAND_ROOTS = {
+    "help",
+    "h",
+    "ping",
+    "nori",
+    "info",
+    "status",
+    "player",
+    "guild",
+    "uptime",
+    "soul",
+    "hq",
+    "tower",
+    "gxp",
+    "lb",
+    "item",
+}
 
 
 def build_help_text(prefix: str) -> str:
@@ -166,6 +183,18 @@ def normalize_message_content(content: str) -> str:
     stripped = html.unescape(stripped)
     stripped = re.sub(r"\s+", " ", stripped)
     return stripped.strip()
+
+
+def strip_leading_mentions(content: str) -> str:
+    remaining = content.strip()
+    while remaining.startswith("@"):
+        mention_match = re.match(r"^@\*\*[^*]+\*\*", remaining)
+        if not mention_match:
+            mention_match = re.match(r"^@[^\s,:;]+", remaining)
+        if not mention_match:
+            break
+        remaining = remaining[mention_match.end() :].lstrip(" \t,:;.-")
+    return remaining.strip()
 
 
 def parse_kv_args(tokens: Sequence[str]) -> Tuple[Dict[str, str], List[str]]:
@@ -1725,6 +1754,29 @@ class NoriZulipBot:
             return content[len(self.prefix) :].strip()
         if lowered.startswith("nori "):
             return content[len("nori ") :].strip()
+        flags = message.get("flags", [])
+        mentioned = bool(message.get("mentioned")) or (
+            isinstance(flags, list) and "mentioned" in flags
+        )
+        if not mentioned:
+            return None
+        candidate = strip_leading_mentions(content)
+        if candidate == content:
+            mention_match = re.search(r"@\*\*[^*]+\*\*|@[^\s,:;]+", content)
+            if mention_match:
+                candidate = strip_leading_mentions(content[mention_match.start() :])
+        if not candidate:
+            return None
+        if candidate.startswith(self.prefix):
+            parsed = candidate[len(self.prefix) :].strip()
+            return parsed or None
+        lowered_candidate = candidate.lower()
+        if lowered_candidate.startswith("nori "):
+            parsed = candidate[len("nori ") :].strip()
+            return parsed or None
+        first_token = candidate.split(maxsplit=1)[0].lower()
+        if first_token in NORI_COMMAND_ROOTS:
+            return candidate
         return None
 
     def run(self) -> None:
