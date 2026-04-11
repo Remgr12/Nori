@@ -4,10 +4,42 @@ Guild-related utility functions for Nori bot.
 This module contains functions for fetching, processing, and displaying
 guild statistics and information.
 """
+
 from datetime import datetime
-from typing import Optional, Tuple, Dict, Any
-from lib.wynn_api import Guild
+from typing import Any, Dict, Optional, Tuple
+
 from lib.utils import format_xp
+from lib.wynn_api import Guild
+
+
+RANK_ORDER = ["owner", "chief", "strategist", "captain", "recruiter", "recruit"]
+RANK_SYMBOLS = {
+    "owner": "*****",
+    "chief": "****",
+    "strategist": "***",
+    "captain": "**",
+    "recruiter": "*",
+    "recruit": "",
+}
+
+
+def _to_int(value: Any) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _format_created(value: Any) -> str:
+    if not value:
+        return "Unknown"
+    text = str(value)
+    for fmt in ("%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%dT%H:%M:%SZ"):
+        try:
+            return str(datetime.strptime(text, fmt).date())
+        except ValueError:
+            continue
+    return text
 
 
 def guild_stats(user_input: str) -> Optional[Tuple[str, str, str, str, str]]:
@@ -21,99 +53,61 @@ def guild_stats(user_input: str) -> Optional[Tuple[str, str, str, str, str]]:
         Tuple containing (display_string, guild_name, guild_prefix, banner_tier, banner_structure)
         Returns None if guild not found
     """
-    try:
-        display = ""
-        guild = Guild()
-        guild_data = guild.get_guild_data(user_input)
-        
-        if not guild_data:
-            return None
-            
-        created_time = datetime.strptime(guild_data["created"], '%Y-%m-%dT%H:%M:%S.%fZ')
-        created_date = created_time.date()
-        online_players = {}
-        guild_members = guild_data["members"]
-        ranks = ["owner", "chief", "strategist", "captain", "recruiter", "recruit"]
-        rank_map = {
-            "owner": "*****",
-            "chief": "****",
-            "strategist": "***",
-            "captain": "**",
-            "recruiter": "*",
-            "recruit": ""
-        }
-        
-        for rank in ranks:
-            for player in guild_members[rank]:
-                if guild_members[rank][player]["online"] is True:
-                    guild_rank = guild_members[rank]
-                    rank_display = rank_map[rank]
-                    online_players[player] = {
-                        "Server": guild_rank[player]["server"],
-                        "Rank": rank_display
-                    }
-
-        display += f"{guild_data['name']} [{guild_data['prefix']}]\n"
-        display += f'Owner: {list(guild_data["members"]["owner"].keys())[0]}\n'
-        display += f'Created on {created_date}\n'
-        display += f'Level: {guild_data["level"]} [{guild_data["xpPercent"]}%]\n'
-        display += f'War count: {guild_data["wars"] if guild_data["wars"] else 0}\n'
-        display += f'Territory count: {guild_data["territories"]}\n'
-        display += f'Members: {guild_data["members"]["total"]}\n'
-        display += f'Online Players: {len(online_players)}/{guild_data["members"]["total"]}\n'
-
-        if online_players:
-            max_name_length = 0
-            for name in online_players.keys():
-                if len(name) > max_name_length:
-                    max_name_length = len(name)
-
-            max_server_length = 0
-            for player in online_players.values():
-                if len(player["Server"]) > max_server_length:
-                    max_server_length = len(player["Server"])
-
-            display += '╔' + '═' * (max_server_length + 2) + '╦' + '═' * (max_name_length + 2) + '╦═══════╗\n'
-            display += '║ ' + "WC".center(max_server_length) + ' ║ ' + "Player".center(
-                max_name_length) + ' ║ Rank  ║\n'
-            display += '╠' + '═' * (max_server_length + 2) + '╬' + '═' * (max_name_length + 2) + '╬═══════╣\n'
-
-            for player, data in online_players.items():
-                display += f'║ {data["Server"].center(max_server_length)} ║ {player.center(max_name_length)} ║ {data["Rank"]:5} ║\n'
-
-            display += '╚' + '═' * (max_server_length + 2) + '╩' + '═' * (max_name_length + 2) + '╩═══════╝\n'
-        
-        print(display)
-        
-        if guild_data["banner"]:
-            if "tier" in guild_data["banner"] and "structure" in guild_data["banner"]:
-                return (
-                    display,
-                    guild_data["name"],
-                    guild_data["prefix"],
-                    guild_data["banner"]["tier"],
-                    guild_data["banner"]["structure"]
-                )
-            else:
-                return (
-                    display,
-                    guild_data["name"],
-                    guild_data["prefix"],
-                    guild_data["banner"]["tier"],
-                    "No structure"
-                )
-        else:
-            print("No banner info")
-            return (
-                display,
-                guild_data["name"],
-                guild_data["prefix"],
-                "0 tier",
-                "No structure"
-            )
-    except Exception as error:
-        print(f"Error fetching guild stats: {error}")
+    guild = Guild()
+    guild_data = guild.get_guild_data(user_input)
+    if not guild_data:
         return None
+
+    guild_name = str(guild_data.get("name") or "Unknown")
+    guild_prefix = str(guild_data.get("prefix") or "N/A")
+    created_date = _format_created(guild_data.get("created"))
+    members = guild_data.get("members") if isinstance(guild_data.get("members"), dict) else {}
+    total_members = _to_int(members.get("total"))
+
+    online_players: Dict[str, Dict[str, str]] = {}
+    for rank in RANK_ORDER:
+        rank_members = members.get(rank) if isinstance(members.get(rank), dict) else {}
+        for player, member_data in rank_members.items():
+            if not isinstance(member_data, dict):
+                continue
+            if member_data.get("online") is True:
+                server = str(member_data.get("server") or "N/A")
+                online_players[player] = {
+                    "Server": server,
+                    "Rank": RANK_SYMBOLS.get(rank, ""),
+                }
+
+    owner_block = members.get("owner") if isinstance(members.get("owner"), dict) else {}
+    owner_name = next(iter(owner_block.keys()), "Unknown")
+
+    display = ""
+    display += f"{guild_name} [{guild_prefix}]\n"
+    display += f"Owner: {owner_name}\n"
+    display += f"Created on {created_date}\n"
+    display += f"Level: {_to_int(guild_data.get('level'))} [{_to_int(guild_data.get('xpPercent'))}%]\n"
+    display += f"War count: {_to_int(guild_data.get('wars'))}\n"
+    display += f"Territory count: {_to_int(guild_data.get('territories'))}\n"
+    display += f"Members: {total_members}\n"
+    display += f"Online Players: {len(online_players)}/{total_members}\n"
+
+    if online_players:
+        max_name_length = max(len(name) for name in online_players.keys())
+        max_server_length = max(len(data["Server"]) for data in online_players.values())
+
+        display += "╔" + "═" * (max_server_length + 2) + "╦" + "═" * (max_name_length + 2) + "╦═══════╗\n"
+        display += "║ " + "WC".center(max_server_length) + " ║ " + "Player".center(max_name_length) + " ║ Rank  ║\n"
+        display += "╠" + "═" * (max_server_length + 2) + "╬" + "═" * (max_name_length + 2) + "╬═══════╣\n"
+        for player_name, player_data in online_players.items():
+            display += (
+                f"║ {player_data['Server'].center(max_server_length)} ║ "
+                f"{player_name.center(max_name_length)} ║ {player_data['Rank']:5} ║\n"
+            )
+        display += "╚" + "═" * (max_server_length + 2) + "╩" + "═" * (max_name_length + 2) + "╩═══════╝\n"
+
+    banner = guild_data.get("banner") if isinstance(guild_data.get("banner"), dict) else {}
+    banner_tier = str(banner.get("tier", "0 tier"))
+    banner_structure = str(banner.get("structure", "No structure"))
+    return display, guild_name, guild_prefix, banner_tier, banner_structure
 
 
 def xp_list(user_input: str) -> str:
@@ -128,6 +122,9 @@ def xp_list(user_input: str) -> str:
     """
     guild = Guild()
     guild_contribution = guild.get_guild_member_contribution(user_input)
+    if not guild_contribution:
+        return "No contribution data available."
+
     sorted_contribution = sorted(guild_contribution.items(), key=lambda x: x[1], reverse=True)
     xp_ranking = dict(sorted_contribution)
 
@@ -137,36 +134,55 @@ def xp_list(user_input: str) -> str:
     max_name_length = max(17, max(len(name) for name in xp_ranking.keys()))
     max_xp_length = 5
     max_exact_xp_length = 8
-    
+
     for xp_value in xp_ranking.values():
         formatted_xp = format_xp(xp_value)
         max_xp_length = max(max_xp_length, len(formatted_xp))
         max_exact_xp_length = max(max_exact_xp_length, len(str(xp_value)))
 
-    display = '```json\n'
-    display += '╔════╦' + '═' * (max_name_length + 2) + '╦' + '═' * (max_xp_length + 2) + '╦' + '═' * (
-            max_exact_xp_length + 2) + '╗\n'
-    display += '║  # ║ Player' + ' ' * (max_name_length - 5) + '║  XP' + ' ' * (
-            max_xp_length - 2) + '║ Exact XP' + ' ' * (max_exact_xp_length - 7) + '║\n'
+    display = "```json\n"
+    display += (
+        "╔════╦"
+        + "═" * (max_name_length + 2)
+        + "╦"
+        + "═" * (max_xp_length + 2)
+        + "╦"
+        + "═" * (max_exact_xp_length + 2)
+        + "╗\n"
+    )
+    display += (
+        "║  # ║ Player"
+        + " " * (max_name_length - 5)
+        + "║  XP"
+        + " " * (max_xp_length - 2)
+        + "║ Exact XP"
+        + " " * (max_exact_xp_length - 7)
+        + "║\n"
+    )
 
     for member in xp_ranking:
         if place <= show_top:
             xp_value = xp_ranking[member]
             formatted_xp = format_xp(xp_value)
-            display += '╟ {0:2} ║ {1:{2}} ║ {3:>{4}} ║ {5:>{6}} ║\n'.format(
+            display += "╟ {0:2} ║ {1:{2}} ║ {3:>{4}} ║ {5:>{6}} ║\n".format(
                 place,
                 member,
                 max_name_length,
                 formatted_xp,
                 max_xp_length,
                 xp_value,
-                max_exact_xp_length
+                max_exact_xp_length,
             )
             place += 1
 
-    display += '╚════╩' + '═' * (max_name_length + 2) + '╩' + '═' * (max_xp_length + 2) + '╩' + '═' * (
-            max_exact_xp_length + 2) + '╝\n'
-    display += '```'
-    print(display)
+    display += (
+        "╚════╩"
+        + "═" * (max_name_length + 2)
+        + "╩"
+        + "═" * (max_xp_length + 2)
+        + "╩"
+        + "═" * (max_exact_xp_length + 2)
+        + "╝\n"
+    )
+    display += "```"
     return display
-

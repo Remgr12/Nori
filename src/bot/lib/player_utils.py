@@ -4,9 +4,38 @@ Player-related utility functions for Nori bot.
 This module contains functions for fetching, processing, and displaying
 player statistics and information.
 """
+
 from datetime import datetime
-from typing import Optional, Tuple, Dict, Any
+from typing import Any, Dict, Optional, Tuple
+
 from lib.wynn_api import Player
+
+
+RAID_SHORT_NAMES = {
+    "Nest of the Grootslangs": "NOG",
+    "The Nameless Anomaly": "TNA",
+    "The Canyon Colossus": "TCC",
+    "Orphion's Nexus of Light": "NOL",
+}
+
+
+def _to_int(value: Any) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _format_wynn_datetime(value: Any) -> str:
+    if not value:
+        return "Unknown"
+    text = str(value)
+    for fmt in ("%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%dT%H:%M:%SZ"):
+        try:
+            return datetime.strptime(text, fmt).strftime("%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+    return text
 
 
 def player_stats(ign: str) -> Optional[Tuple[str, bool, str]]:
@@ -22,109 +51,93 @@ def player_stats(ign: str) -> Optional[Tuple[str, bool, str]]:
     """
     player = Player()
     player_data = player.get_player_main(ign)
-    
-    try:
-        online_status = player.online_status(ign)
-        player_uuid = player_data["uuid"]
-    except Exception as error:
-        try:
-            player_uuid = list(player_data)[0]
-            player_data = player.get_player_main(player_uuid)
-        except Exception:
-            player_uuid = list(player_data)[1]
-            player_data = player.get_player_main(player_uuid)
-        online_status = player.online_status(player_uuid)
-    
+    if not isinstance(player_data, dict) or player_data.get("error"):
+        return None
+
+    player_uuid = str(player_data.get("uuid", "")).strip()
+    if not player_uuid:
+        return None
+    online_status = bool(player_data.get("online", False))
+
     rank_map = {
         "vip": "VIP",
         "vipplus": "VIP+",
         "hero": "Hero",
         "champion": "Champion",
     }
-    
-    if player_data["rank"] == "Player":
-        game_rank = rank_map[player_data["supportRank"]] if player_data["supportRank"] else "None"
+    rank_value = str(player_data.get("rank", "Player"))
+    if rank_value == "Player":
+        support_rank = str(player_data.get("supportRank") or "").lower()
+        game_rank = rank_map.get(support_rank, "None")
     else:
-        game_rank = player_data["shortenedRank"] if player_data["shortenedRank"] else player_data["rank"]
-    
-    print(player_data)
-    
-    try:
-        first_joined = datetime.strptime(player_data["firstJoin"], '%Y-%m-%dT%H:%M:%S.%fZ').strftime('%Y-%m-%d %H:%M:%S')
-        last_joined = datetime.strptime(player_data["lastJoin"], '%Y-%m-%dT%H:%M:%S.%fZ').strftime('%Y-%m-%d %H:%M:%S')
-    except Exception as error:
-        print(error)
-        first_joined = player_data["firstJoin"]
-        last_joined = player_data["lastJoin"]
-    
-    raids = player_data["globalData"]["raids"]
-    raid_total = raids["total"]
-    dungeon_total = player_data["globalData"]["dungeons"]["total"]
-    guild = player_data["guild"] if player_data["guild"] else None
+        game_rank = str(player_data.get("shortenedRank") or rank_value)
+
+    first_joined = _format_wynn_datetime(player_data.get("firstJoin"))
+    last_joined = _format_wynn_datetime(player_data.get("lastJoin"))
+
+    global_data = player_data.get("globalData") if isinstance(player_data.get("globalData"), dict) else {}
+    raids = global_data.get("raids") if isinstance(global_data.get("raids"), dict) else {}
+    raids_list = raids.get("list") if isinstance(raids.get("list"), dict) else {}
+    raid_total = _to_int(raids.get("total"))
+    dungeons = global_data.get("dungeons") if isinstance(global_data.get("dungeons"), dict) else {}
+    dungeon_total = _to_int(dungeons.get("total"))
+
+    guild_data = player_data.get("guild") if isinstance(player_data.get("guild"), dict) else None
+
     display = ""
-    
-    if online_status is True:
-        online_server = player_data["server"]
-        display += f'[{game_rank}] {ign} is on {online_server}\n'
+    if online_status:
+        online_server = str(player_data.get("server") or "Unknown")
+        display += f"[{game_rank}] {ign} is on {online_server}\n"
     else:
-        display += f'[{game_rank}] {ign} is offline\n'
-    
-    display += f'Guild: [{guild["prefix"]}] {guild["name"]} | {guild["rank"]}\n' if guild else f"Guild: N/A\n"
+        display += f"[{game_rank}] {ign} is offline\n"
+
+    if guild_data:
+        guild_prefix = str(guild_data.get("prefix") or "N/A")
+        guild_name = str(guild_data.get("name") or "Unknown")
+        guild_rank = str(guild_data.get("rank") or "Member")
+        display += f"Guild: [{guild_prefix}] {guild_name} | {guild_rank}\n"
+    else:
+        display += "Guild: N/A\n"
+
     display += f"First Joined: {first_joined}\n"
     display += f"Last Seen: {last_joined}\n"
-    display += f'Mobs Killed: {player_data["globalData"]["mobsKilled"]}\n'
-    display += f'Chests Opened: {player_data["globalData"]["chestsFound"]}\n'
-    display += f'Playtime: {player_data["playtime"]} hours\n'
-    display += f'War Count: {player_data["globalData"]["wars"]}\n'
-    
-    pvp_kills = player_data["globalData"]["pvp"]["kills"]
-    pvp_deaths = player_data["globalData"]["pvp"]["deaths"]
-    if pvp_kills == 0 or pvp_deaths == 0:
-        KD = 0
-    else:
-        KD = round(pvp_kills / pvp_deaths, 2)
-    
-    display += f'PvP: {pvp_kills} K / {pvp_deaths} D [{KD}]\n'
-    display += f'Quests Total: {player_data["globalData"]["completedQuests"]}\n'
-    display += f"Total Level: {player_data['globalData']['totalLevel']}\n"
-    
-    max_raid_name_length = 0
-    raid_map = {
-        "Nest of the Grootslangs": "NOG",
-        "The Nameless Anomaly": "TNA",
-        "The Canyon Colossus": "TCC",
-        "Orphion's Nexus of Light": "NOL"
-    }
-    
-    for raid in raids["list"].keys():
-        if len(raid_map[raid]) > max_raid_name_length:
-            max_raid_name_length = len(raid_map[raid])
-    
-    max_width = max(max_raid_name_length, len("Dungeons"), len("All Raids"))
-    max_raid_value_length = 0
-    
-    for value in raids["list"].values():
-        if len(str(value)) > max_raid_value_length:
-            max_raid_value_length = len(str(value))
-    
-    num_width = max(max_raid_value_length, len(str(dungeon_total)), len(str(raid_total)), 6)
-    border_width_1 = max_width + 2
-    border_width_2 = num_width + 2
-    
-    display += '╔' + '═' * border_width_1 + '╦' + '═' * border_width_2 + '╗\n'
-    raid_heading = "Content".center(max_width)
-    clears_heading = "Clears".center(num_width)
-    display += f'║ {raid_heading} ║ {clears_heading} ║\n'
-    display += '╠' + '═' * border_width_1 + '╬' + '═' * border_width_2 + '╣\n'
-    
-    for raid in raids["list"]:
-        display += f'║ {raid_map[raid].ljust(max_width)} ║ {str(raids["list"][raid]).rjust(num_width)} ║\n'
-    
-    display += f'║ {"Dungeons".ljust(max_width)} ║ {str(dungeon_total).rjust(num_width)} ║\n'
-    display += f'║ {"All Raids".ljust(max_width)} ║ {str(raid_total).rjust(num_width)} ║\n'
-    display += '╚' + '═' * border_width_1 + '╩' + '═' * border_width_2 + '╝\n'
-    
-    print(display)
+    display += f"Mobs Killed: {_to_int(global_data.get('mobsKilled') or global_data.get('killedMobs'))}\n"
+    display += f"Chests Opened: {_to_int(global_data.get('chestsFound'))}\n"
+    display += f"Playtime: {_to_int(player_data.get('playtime'))} hours\n"
+    display += f"War Count: {_to_int(global_data.get('wars'))}\n"
+
+    pvp = global_data.get("pvp") if isinstance(global_data.get("pvp"), dict) else {}
+    pvp_kills = _to_int(pvp.get("kills"))
+    pvp_deaths = _to_int(pvp.get("deaths"))
+    kd_ratio = round(pvp_kills / pvp_deaths, 2) if pvp_kills > 0 and pvp_deaths > 0 else 0
+    display += f"PvP: {pvp_kills} K / {pvp_deaths} D [{kd_ratio}]\n"
+    display += f"Quests Total: {_to_int(global_data.get('completedQuests'))}\n"
+    display += f"Total Level: {_to_int(global_data.get('totalLevel'))}\n"
+
+    raid_rows = []
+    for raid_name, count in raids_list.items():
+        short_name = RAID_SHORT_NAMES.get(raid_name, raid_name[:12])
+        raid_rows.append((short_name, _to_int(count)))
+    raid_rows.sort(key=lambda row: row[0])
+
+    max_name_width = max([len("Content"), len("Dungeons"), len("All Raids")] + [len(name) for name, _ in raid_rows])
+    max_value_width = max(
+        [len("Clears"), len(str(dungeon_total)), len(str(raid_total))]
+        + [len(str(value)) for _, value in raid_rows]
+    )
+    border_width_1 = max_name_width + 2
+    border_width_2 = max_value_width + 2
+
+    display += "╔" + "═" * border_width_1 + "╦" + "═" * border_width_2 + "╗\n"
+    display += f"║ {'Content'.center(max_name_width)} ║ {'Clears'.center(max_value_width)} ║\n"
+    display += "╠" + "═" * border_width_1 + "╬" + "═" * border_width_2 + "╣\n"
+
+    for raid_name, count in raid_rows:
+        display += f"║ {raid_name.ljust(max_name_width)} ║ {str(count).rjust(max_value_width)} ║\n"
+    display += f"║ {'Dungeons'.ljust(max_name_width)} ║ {str(dungeon_total).rjust(max_value_width)} ║\n"
+    display += f"║ {'All Raids'.ljust(max_name_width)} ║ {str(raid_total).rjust(max_value_width)} ║\n"
+    display += "╚" + "═" * border_width_1 + "╩" + "═" * border_width_2 + "╝\n"
+
     return display, online_status, player_uuid
 
 
@@ -144,17 +157,16 @@ async def fetch_player_data(ign: str) -> Dict[str, Any]:
     chest_stats = player.chest_global(ign)
     mob_stats = player.mobs_global(ign)
     war_stats = player.war_global(ign)
-    
+
     player_info = {
-        "raids_total": raid_stats["total"],
-        "tna": raid_stats.get("The Nameless Anomaly", 0),
-        "tcc": raid_stats.get("The Canyon Colossus", 0),
-        "nol": raid_stats.get("Orphion's Nexus of Light", 0),
-        "nog": raid_stats.get("Nest of the Grootslangs", 0),
-        "dungeons": dungeon_stats if dungeon_stats else 0,
-        "chests": chest_stats if chest_stats else 0,
-        "mobs": mob_stats if mob_stats else 0,
-        "wars": war_stats if war_stats else 0
+        "raids_total": _to_int(raid_stats.get("total")),
+        "tna": _to_int(raid_stats.get("The Nameless Anomaly")),
+        "tcc": _to_int(raid_stats.get("The Canyon Colossus")),
+        "nol": _to_int(raid_stats.get("Orphion's Nexus of Light")),
+        "nog": _to_int(raid_stats.get("Nest of the Grootslangs")),
+        "dungeons": _to_int(dungeon_stats),
+        "chests": _to_int(chest_stats),
+        "mobs": _to_int(mob_stats),
+        "wars": _to_int(war_stats),
     }
     return player_info
-

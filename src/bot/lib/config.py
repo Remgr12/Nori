@@ -10,7 +10,13 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 # Load environment variables
-load_dotenv(os.path.expanduser('~/.env'))
+PROJECT_ENV_PATH = Path(__file__).resolve().parents[3] / ".env"
+HOME_ENV_PATH = Path(os.path.expanduser("~/.env"))
+
+if PROJECT_ENV_PATH.exists():
+    load_dotenv(PROJECT_ENV_PATH, override=False)
+if HOME_ENV_PATH.exists():
+    load_dotenv(HOME_ENV_PATH, override=False)
 
 # ============================================================================
 # Bot Configuration
@@ -37,12 +43,11 @@ MODELS = [
 AI_API_KEY = os.getenv('NORI_GPT_KEY')
 BOT_TOKEN = os.getenv('NORI_TOKEN')
 WYNN_SOURCE_TOKEN = os.getenv('WYNN_SOURCE_TOKEN')
-WYNN_API_TOKEN = os.getenv("WYNN_BOT_TOKEN")
+_wynn_api_token_raw = (os.getenv("WYNN_BOT_TOKEN") or "").strip()
+WYNN_API_TOKEN = _wynn_api_token_raw if _wynn_api_token_raw.lower() != "none" else ""
 
 # Wynncraft API Headers
-WYNN_AUTH_HEADER = {
-    "Authorization": f"Bearer {WYNN_API_TOKEN}"
-}
+WYNN_AUTH_HEADER = {"Authorization": f"Bearer {WYNN_API_TOKEN}"} if WYNN_API_TOKEN else {}
 
 # Flight Tracker Credentials
 FLIGHT_USER_NAME = os.getenv('FLIGHT_USER_NAME', '')
