@@ -35,6 +35,21 @@ Supported commands:
 - `!soul`
 - `!hq links=<n> ext=<n> [damage=11] [attack=11] [hp=11] [defense=11]`
 - `!tower links=<n> [damage=11] [attack=11] [hp=11] [defense=11]`
+- `!gxp [level=<n>]`
+- `!lb raid <all|tna|tcc|nol|nog> [page=<n>] [size=<n>]`
+- `!lb stat <chests|mobs|wars|dungeons|playtime|pvp_kills|quests|levels> [page=<n>] [size=<n>]`
+- `!lb profession <profession|professionsGlobal> [page=<n>] [size=<n>]`
+- `!item search <name>`
+- `!item roll <name> [amp=<0-20>]`
+- `!item changelog [item|ingredient] [date=YYYY-MM-DD]`
+- `!item check <encoded_item>`
+- `!item weigh <encoded_item>`
+- `!item scale <mythic_name>`
+- `!item evaluate <mythic_name> <stat1> [stat2 ... stat7]`
+- `!item pc ...` / `!item pricecheck ...`
+- `!item sales <name> <price_in_stacks>`
+- `!item lootpool [region=<name>]`
+- `!item history <name>`
 
 ## Features
 
