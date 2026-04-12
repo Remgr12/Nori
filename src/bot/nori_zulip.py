@@ -20,6 +20,7 @@ from lib.guild_utils import guild_stats
 from lib.player_utils import player_stats
 from lib.server_utils import get_server, get_uptime, soul_timer
 from lib.tower_utils import hq_stats, tower_stats
+from lib.build_recipe_utils import build_file_search as async_build_file_search
 
 
 LOGGER = logging.getLogger("nori-zulip")
@@ -111,7 +112,18 @@ PROFESSION_LABELS = {
     "professionsGlobal": "Total Profession",
 }
 
-KNOWN_LOOTPOOL_KEYS = {"Shiny", "Mythic", "Fabled", "Legendary", "Rare", "Unique", "Misc"}
+KNOWN_LOOTPOOL_KEYS = {
+    "Shiny",
+    "Mythic",
+    "Fabled",
+    "Legendary",
+    "Rare",
+    "Unique",
+    "Misc",
+}
+
+# Aliases that should trigger the bot when mentioned in any message
+BOT_MENTION_ALIASES = ["@**Nori**", "@**dernal|12**"]
 NORI_COMMAND_ROOTS = {
     "help",
     "h",
@@ -128,6 +140,7 @@ NORI_COMMAND_ROOTS = {
     "gxp",
     "lb",
     "item",
+    "build",
 }
 
 
@@ -147,6 +160,7 @@ def build_help_text(prefix: str) -> str:
 `{prefix}lb raid <all|tna|tcc|nol|nog> [page=<n>] [size=<n>]`
 `{prefix}lb stat <chests|mobs|wars|dungeons|playtime|pvp_kills|quests|levels> [page=<n>] [size=<n>]`
 `{prefix}lb profession <profession|professionsGlobal> [page=<n>] [size=<n>]`
+`{prefix}build search <keywords>`
 `{prefix}item search <name>`
 `{prefix}item roll <name> [amp=<0-20>]`
 `{prefix}item changelog [item|ingredient] [date=YYYY-MM-DD]`
@@ -213,14 +227,18 @@ def parse_int(name: str, value: str) -> int:
     try:
         return int(value)
     except ValueError as error:
-        raise ValueError(f"Invalid `{name}` value: `{value}` (expected integer)") from error
+        raise ValueError(
+            f"Invalid `{name}` value: `{value}` (expected integer)"
+        ) from error
 
 
 def parse_float(name: str, value: str) -> float:
     try:
         return float(value)
     except ValueError as error:
-        raise ValueError(f"Invalid `{name}` value: `{value}` (expected number)") from error
+        raise ValueError(
+            f"Invalid `{name}` value: `{value}` (expected number)"
+        ) from error
 
 
 def format_compact_number(value: float) -> str:
@@ -295,7 +313,9 @@ class NoriZulipBot:
         self._data_dirs = self._candidate_data_dirs()
         self._data_dir = self._ensure_data_dir()
         self._sales_path = self._data_dir / "sales_data.json"
-        self._lootpool_history_path = self._resolve_existing_file("lootpool_history.json")
+        self._lootpool_history_path = self._resolve_existing_file(
+            "lootpool_history.json"
+        )
 
     def _candidate_data_dirs(self) -> List[Path]:
         candidates: List[Path] = []
@@ -508,7 +528,9 @@ class NoriZulipBot:
             return
         display, online_status, player_uuid = stats
         status = "online" if online_status else "offline"
-        output = f"**{username}** ({status})\nUUID: `{player_uuid}`\n```text\n{display}\n```"
+        output = (
+            f"**{username}** ({status})\nUUID: `{player_uuid}`\n```text\n{display}\n```"
+        )
         self._send_text(message, output)
 
     def _cmd_guild(self, message: Dict[str, Any], name_or_prefix: str) -> None:
@@ -619,7 +641,9 @@ class NoriZulipBot:
             lines = ["```text", "Lvl   Required XP"]
             for lvl in milestones:
                 req = self._guild_xp_requirement(lvl)
-                lines.append(f"{lvl:>3}   {format_exact_number(req):>15} ({format_compact_number(float(req))})")
+                lines.append(
+                    f"{lvl:>3}   {format_exact_number(req):>15} ({format_compact_number(float(req))})"
+                )
             lines.append("```")
             output = (
                 f"Usage: `{self.prefix}gxp level=<n>`\n"
@@ -641,7 +665,9 @@ class NoriZulipBot:
         lines = ["```text", "Lvl   Required XP"]
         for lvl in range(nearby_start, nearby_end + 1):
             req = self._guild_xp_requirement(lvl)
-            lines.append(f"{lvl:>3}   {format_exact_number(req):>15} ({format_compact_number(float(req))})")
+            lines.append(
+                f"{lvl:>3}   {format_exact_number(req):>15} ({format_compact_number(float(req))})"
+            )
         lines.append("```")
 
         output = (
@@ -652,7 +678,9 @@ class NoriZulipBot:
         )
         self._send_text(message, output)
 
-    def _parse_page_size(self, tokens: Sequence[str]) -> Tuple[Dict[str, str], List[str], int, int]:
+    def _parse_page_size(
+        self, tokens: Sequence[str]
+    ) -> Tuple[Dict[str, str], List[str], int, int]:
         kv, positional = parse_kv_args(tokens)
         page = parse_int("page", kv.get("page", "1"))
         size = parse_int("size", kv.get("size", str(self.default_page_size)))
@@ -697,13 +725,18 @@ class NoriZulipBot:
     def _format_two_column_leaderboard(
         self, entries: Sequence[Tuple[str, Any]], page: int, page_size: int, label: str
     ) -> Tuple[str, int, int, int]:
-        paged, current_page, total_pages, total, start = self._paginate(entries, page, page_size)
+        paged, current_page, total_pages, total, start = self._paginate(
+            entries, page, page_size
+        )
         if not paged:
             return "No leaderboard entries found.", current_page, total_pages, total
 
         name_width = 24
         value_width = max(len(label), 8)
-        lines = ["```text", f"#  {'Player'.ljust(name_width)}  {label.rjust(value_width)}"]
+        lines = [
+            "```text",
+            f"#  {'Player'.ljust(name_width)}  {label.rjust(value_width)}",
+        ]
         lines.append("-" * (4 + name_width + 2 + value_width))
         for offset, (player, value) in enumerate(paged, 1):
             rank = start + offset
@@ -716,17 +749,24 @@ class NoriZulipBot:
     def _format_profession_leaderboard(
         self, entries: Sequence[Tuple[str, int, int]], page: int, page_size: int
     ) -> Tuple[str, int, int, int]:
-        paged, current_page, total_pages, total, start = self._paginate(entries, page, page_size)
+        paged, current_page, total_pages, total, start = self._paginate(
+            entries, page, page_size
+        )
         if not paged:
             return "No leaderboard entries found.", current_page, total_pages, total
 
         name_width = 24
-        lines = ["```text", f"#  {'Player'.ljust(name_width)}  {'Level':>6}  {'XP':>14}"]
+        lines = [
+            "```text",
+            f"#  {'Player'.ljust(name_width)}  {'Level':>6}  {'XP':>14}",
+        ]
         lines.append("-" * (4 + name_width + 2 + 6 + 2 + 14))
         for offset, (player, level, xp) in enumerate(paged, 1):
             rank = start + offset
             player_display = truncate_text(player, name_width).ljust(name_width)
-            lines.append(f"{rank:>2} {player_display}  {level:>6}  {format_exact_number(xp):>14}")
+            lines.append(
+                f"{rank:>2} {player_display}  {level:>6}  {format_exact_number(xp):>14}"
+            )
         lines.append("```")
         return "\n".join(lines), current_page, total_pages, total
 
@@ -752,7 +792,9 @@ class NoriZulipBot:
         if subcommand == "profession":
             self._cmd_lb_profession(message, remainder)
             return
-        raise ValueError("Unknown `lb` subcommand. Use `raid`, `stat`, or `profession`.")
+        raise ValueError(
+            "Unknown `lb` subcommand. Use `raid`, `stat`, or `profession`."
+        )
 
     def _cmd_lb_raid(self, message: Dict[str, Any], tokens: Sequence[str]) -> None:
         kv, positional, page, size = self._parse_page_size(tokens)
@@ -773,7 +815,9 @@ class NoriZulipBot:
         category = RAID_ALIASES.get(category_token.lower())
         if not category:
             choices = ", ".join(sorted(RAID_ALIASES.keys()))
-            raise ValueError(f"Invalid raid category `{category_token}`. Valid options: `{choices}`")
+            raise ValueError(
+                f"Invalid raid category `{category_token}`. Valid options: `{choices}`"
+            )
 
         raw_rows = self._api_get_json(f"/api/leaderboard/raid/{category}")
         if not isinstance(raw_rows, list):
@@ -785,7 +829,9 @@ class NoriZulipBot:
                 player, value = next(iter(entry.items()))
                 rows.append((str(player), self._coerce_number(value)))
 
-        table, page_now, total_pages, total_entries = self._format_two_column_leaderboard(rows, page, size, "Clears")
+        table, page_now, total_pages, total_entries = (
+            self._format_two_column_leaderboard(rows, page, size, "Clears")
+        )
         link = f"{NORI_WEB_BASE}/wynn/leaderboard/?type=raids&category={category}&page={page_now}"
         output = (
             f"**Raid Leaderboard: {RAID_LABELS.get(category, category)}**\n"
@@ -814,7 +860,9 @@ class NoriZulipBot:
         category = STAT_ALIASES.get(category_token.lower())
         if not category:
             choices = ", ".join(sorted(STAT_ALIASES.keys()))
-            raise ValueError(f"Invalid stat category `{category_token}`. Valid options: `{choices}`")
+            raise ValueError(
+                f"Invalid stat category `{category_token}`. Valid options: `{choices}`"
+            )
 
         raw_rows = self._api_get_json(f"/api/leaderboard/stat/{category}")
         if not isinstance(raw_rows, list):
@@ -826,8 +874,10 @@ class NoriZulipBot:
                 player, value = next(iter(entry.items()))
                 rows.append((str(player), self._coerce_number(value)))
 
-        table, page_now, total_pages, total_entries = self._format_two_column_leaderboard(
-            rows, page, size, STAT_LABELS.get(category, "Value")
+        table, page_now, total_pages, total_entries = (
+            self._format_two_column_leaderboard(
+                rows, page, size, STAT_LABELS.get(category, "Value")
+            )
         )
         link = f"{NORI_WEB_BASE}/wynn/leaderboard/?type=stats&category={category}&page={page_now}"
         output = (
@@ -838,7 +888,9 @@ class NoriZulipBot:
         )
         self._send_text(message, output)
 
-    def _cmd_lb_profession(self, message: Dict[str, Any], tokens: Sequence[str]) -> None:
+    def _cmd_lb_profession(
+        self, message: Dict[str, Any], tokens: Sequence[str]
+    ) -> None:
         kv, positional, page, size = self._parse_page_size(tokens)
         if len(positional) > 1 and "page" not in kv:
             page = parse_int("page", positional[1])
@@ -857,7 +909,9 @@ class NoriZulipBot:
         category = PROFESSION_ALIASES.get(category_token.lower())
         if not category:
             choices = ", ".join(sorted(PROFESSION_ALIASES.keys()))
-            raise ValueError(f"Invalid profession category `{category_token}`. Valid options: `{choices}`")
+            raise ValueError(
+                f"Invalid profession category `{category_token}`. Valid options: `{choices}`"
+            )
 
         raw_rows = self._api_get_json(f"/api/leaderboard/profession/{category}")
         if not isinstance(raw_rows, list):
@@ -872,7 +926,9 @@ class NoriZulipBot:
                     xp = int(values.get("xp", 0))
                     rows.append((str(player), level, xp))
 
-        table, page_now, total_pages, total_entries = self._format_profession_leaderboard(rows, page, size)
+        table, page_now, total_pages, total_entries = (
+            self._format_profession_leaderboard(rows, page, size)
+        )
         link = f"{NORI_WEB_BASE}/wynn/leaderboard/?type=professions&category={category}&page={page_now}"
         output = (
             f"**Profession Leaderboard: {PROFESSION_LABELS.get(category, category)}**\n"
@@ -969,7 +1025,9 @@ class NoriZulipBot:
             raise ValueError(f"Usage: `{self.prefix}item search <name>`")
 
         item_name, item_data = self._fetch_item_data(query)
-        tier = str(item_data.get("tier") or item_data.get("rarity") or "Unknown").title()
+        tier = str(
+            item_data.get("tier") or item_data.get("rarity") or "Unknown"
+        ).title()
         item_type = str(item_data.get("subType") or item_data.get("type") or "Unknown")
         level_req = item_data.get("requirements", {}).get("level")
         icon = item_data.get("icon")
@@ -991,14 +1049,20 @@ class NoriZulipBot:
         base_lines: List[str] = []
         for stat, value in item_data.get("base", {}).items():
             if isinstance(value, dict):
-                base_lines.append(f"{prettify_stat(stat)}: {value.get('min')} - {value.get('max')}")
+                base_lines.append(
+                    f"{prettify_stat(stat)}: {value.get('min')} - {value.get('max')}"
+                )
             else:
                 base_lines.append(f"{prettify_stat(stat)}: {value}")
         if item_data.get("attackSpeed"):
             base_lines.append(f"Attack Speed: {item_data['attackSpeed']}")
 
         identifications = item_data.get("identifications", {})
-        id_block = self._format_item_identifications(identifications) if identifications else ""
+        id_block = (
+            self._format_item_identifications(identifications)
+            if identifications
+            else ""
+        )
 
         output_lines = [f"**{item_name}**", f"Type: `{tier} {item_type}`"]
         if level_req is not None:
@@ -1008,7 +1072,9 @@ class NoriZulipBot:
         if icon:
             output_lines.append(f"Icon: {icon}")
         if base_lines:
-            output_lines.append(f"**Base Stats**\n```text\n{chr(10).join(base_lines)}\n```")
+            output_lines.append(
+                f"**Base Stats**\n```text\n{chr(10).join(base_lines)}\n```"
+            )
         if id_block:
             output_lines.append(f"**Identifications**\n```text\n{id_block}\n```")
         lore = item_data.get("lore")
@@ -1027,7 +1093,9 @@ class NoriZulipBot:
             return "***"
         return ""
 
-    def _reroll_identification(self, stat_id: str, raw_value: int, amp_tier: int) -> Tuple[int, float, str]:
+    def _reroll_identification(
+        self, stat_id: str, raw_value: int, amp_tier: int
+    ) -> Tuple[int, float, str]:
         amp_factor = 0.05 * amp_tier
         is_spellcost = "spellcost" in stat_id.lower()
 
@@ -1040,11 +1108,19 @@ class NoriZulipBot:
                 roll = round(random.uniform(0.7, 1.3), 2)
                 rolled = round_half_up(raw_value * roll)
                 min_val = round(raw_value * 0.7)
-                percent = ((max_val - rolled) / (max_val - min_val) * 100) if min_val != max_val else 100.0
+                percent = (
+                    ((max_val - rolled) / (max_val - min_val) * 100)
+                    if min_val != max_val
+                    else 100.0
+                )
             else:
                 rolled = round_half_up(raw_value * amp_roll)
                 min_val = round(raw_value * 0.3)
-                percent = ((rolled - min_val) / (max_val - min_val) * 100) if min_val != max_val else 100.0
+                percent = (
+                    ((rolled - min_val) / (max_val - min_val) * 100)
+                    if min_val != max_val
+                    else 100.0
+                )
             return rolled, percent, star
 
         negative_roll = round(random.uniform(0.7, 1.3), 2)
@@ -1054,11 +1130,19 @@ class NoriZulipBot:
         if is_spellcost:
             rolled = round_half_up(raw_value * amp_roll)
             min_val = round(raw_value * 0.3)
-            percent = ((rolled - min_val) / (max_val - min_val) * 100) if min_val != max_val else 100.0
+            percent = (
+                ((rolled - min_val) / (max_val - min_val) * 100)
+                if min_val != max_val
+                else 100.0
+            )
         else:
             rolled = round_half_up(raw_value * negative_roll)
             min_val = round(raw_value * 0.7)
-            percent = ((max_val - rolled) / (max_val - min_val) * 100) if min_val != max_val else 100.0
+            percent = (
+                ((max_val - rolled) / (max_val - min_val) * 100)
+                if min_val != max_val
+                else 100.0
+            )
         return rolled, percent, star
 
     def _cmd_item_roll(self, message: Dict[str, Any], tokens: Sequence[str]) -> None:
@@ -1070,7 +1154,12 @@ class NoriZulipBot:
 
         item_name = kv.get("item")
         if not item_name:
-            if len(positional) > 1 and re.fullmatch(r"\d+", positional[-1]) and "amp" not in kv and "tier" not in kv:
+            if (
+                len(positional) > 1
+                and re.fullmatch(r"\d+", positional[-1])
+                and "amp" not in kv
+                and "tier" not in kv
+            ):
                 amp_tier = parse_int("amp", positional[-1])
                 item_name = " ".join(positional[:-1]).strip()
             else:
@@ -1093,13 +1182,19 @@ class NoriZulipBot:
                 continue
             if int(raw) == 0:
                 continue
-            rolled, percent, star = self._reroll_identification(stat_id, int(raw), amp_tier)
-            rerolled_lines.append(f"{rolled}{star} {prettify_stat(stat_id)} [{abs(percent):.1f}%]")
+            rolled, percent, star = self._reroll_identification(
+                stat_id, int(raw), amp_tier
+            )
+            rerolled_lines.append(
+                f"{rolled}{star} {prettify_stat(stat_id)} [{abs(percent):.1f}%]"
+            )
             overall += percent
             stat_count += 1
 
         if not rerolled_lines:
-            raise ValueError(f"Item `{canonical_name}` has no rerollable identifications.")
+            raise ValueError(
+                f"Item `{canonical_name}` has no rerollable identifications."
+            )
 
         average = abs(overall / stat_count) if stat_count else 0.0
         output = (
@@ -1109,7 +1204,9 @@ class NoriZulipBot:
         )
         self._send_text(message, output)
 
-    def _cmd_item_changelog(self, message: Dict[str, Any], tokens: Sequence[str]) -> None:
+    def _cmd_item_changelog(
+        self, message: Dict[str, Any], tokens: Sequence[str]
+    ) -> None:
         kv, positional = parse_kv_args(tokens)
         changelog_type = kv.get("type", "").lower()
         date_value = kv.get("date")
@@ -1132,22 +1229,33 @@ class NoriZulipBot:
 
         if not date_value or date_value.lower() == "latest":
             date_payload = self._api_get_json("/api/changelog/all")
-            date_list = date_payload.get(changelog_type, []) if isinstance(date_payload, dict) else []
+            date_list = (
+                date_payload.get(changelog_type, [])
+                if isinstance(date_payload, dict)
+                else []
+            )
             if not date_list:
                 raise ValueError(f"No {changelog_type} changelog dates available.")
             date_value = sorted(date_list)[-1]
 
-        text = self._api_get_text(f"/api/changelog/{changelog_type}/{quote(date_value, safe='')}")
+        text = self._api_get_text(
+            f"/api/changelog/{changelog_type}/{quote(date_value, safe='')}"
+        )
         preview = text.strip()
         if len(preview) > 7000:
-            preview = preview[:7000].rstrip() + "\n...\n(Truncated. Open the full changelog URL for all entries.)"
+            preview = (
+                preview[:7000].rstrip()
+                + "\n...\n(Truncated. Open the full changelog URL for all entries.)"
+            )
         link = f"{self.api_base}/api/changelog/{changelog_type}/{date_value}"
 
         output = f"**{changelog_type.title()} Changelog ({date_value})**\n{link}\n```text\n{preview}\n```"
         self._send_text(message, output)
 
     def _analyze_item_string(self, encoded_item: str) -> Optional[Dict[str, Any]]:
-        payload = self._api_post_json("/api/item/analysis", {"encoded_item": encoded_item})
+        payload = self._api_post_json(
+            "/api/item/analysis", {"encoded_item": encoded_item}
+        )
         if not isinstance(payload, dict):
             return None
         result = payload.get("Result")
@@ -1156,7 +1264,9 @@ class NoriZulipBot:
         return None
 
     @staticmethod
-    def _extract_analysis_item(result: Dict[str, Any]) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    def _extract_analysis_item(
+        result: Dict[str, Any],
+    ) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
         excluded = {
             "rate",
             "misc",
@@ -1174,11 +1284,17 @@ class NoriZulipBot:
         return None, None
 
     @staticmethod
-    def _extract_analysis_weights(result: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, float]]:
+    def _extract_analysis_weights(
+        result: Dict[str, Any],
+    ) -> Tuple[Dict[str, Any], Dict[str, float]]:
         scales = result.get("scales", {})
         weights = result.get("weights", {})
 
-        if isinstance(weights, dict) and "weights" in weights and isinstance(weights["weights"], dict):
+        if (
+            isinstance(weights, dict)
+            and "weights" in weights
+            and isinstance(weights["weights"], dict)
+        ):
             nested_scales = weights.get("scales")
             if not scales and isinstance(nested_scales, dict):
                 scales = nested_scales
@@ -1205,7 +1321,9 @@ class NoriZulipBot:
             return None
         return sum(values) / len(values)
 
-    def _format_analysis_output(self, result: Dict[str, Any], include_weights: bool) -> str:
+    def _format_analysis_output(
+        self, result: Dict[str, Any], include_weights: bool
+    ) -> str:
         item_name, item_stats = self._extract_analysis_item(result)
         if not item_name or not item_stats:
             raise ValueError("Failed to decode item from payload.")
@@ -1246,15 +1364,22 @@ class NoriZulipBot:
         if include_weights:
             scales, weights = self._extract_analysis_weights(result)
             if weights:
-                ordered = sorted(weights.items(), key=lambda item: item[1], reverse=True)
+                ordered = sorted(
+                    weights.items(), key=lambda item: item[1], reverse=True
+                )
                 weight_lines = [f"{name}: {value:.2f}%" for name, value in ordered]
-                output.append(f"**Scale Weights**\n```text\n{chr(10).join(weight_lines)}\n```")
+                output.append(
+                    f"**Scale Weights**\n```text\n{chr(10).join(weight_lines)}\n```"
+                )
                 best_name, best_value = ordered[0]
                 output.append(f"Best scale: `{best_name}` at `{best_value:.2f}%`")
 
                 scale_payload = scales.get(best_name)
                 if isinstance(scale_payload, dict):
-                    scale_lines = [f"{prettify_stat(stat)}: {value}%" for stat, value in scale_payload.items()]
+                    scale_lines = [
+                        f"{prettify_stat(stat)}: {value}%"
+                        for stat, value in scale_payload.items()
+                    ]
                     output.append(
                         f"**{best_name} Scale Breakdown**\n```text\n{chr(10).join(scale_lines)}\n```"
                     )
@@ -1270,7 +1395,10 @@ class NoriZulipBot:
 
         result = self._analyze_item_string(encoded_item)
         if not result:
-            self._send_text(message, "Failed to decode item. Make sure the encoded item string is valid.")
+            self._send_text(
+                message,
+                "Failed to decode item. Make sure the encoded item string is valid.",
+            )
             return
 
         output = self._format_analysis_output(result, include_weights=False)
@@ -1283,7 +1411,10 @@ class NoriZulipBot:
 
         result = self._analyze_item_string(encoded_item)
         if not result:
-            self._send_text(message, "Failed to decode item. Make sure the encoded item string is valid.")
+            self._send_text(
+                message,
+                "Failed to decode item. Make sure the encoded item string is valid.",
+            )
             return
 
         output = self._format_analysis_output(result, include_weights=True)
@@ -1314,19 +1445,28 @@ class NoriZulipBot:
             item_type = item_info.get("item_type")
             item_tier = item_info.get("item_tier")
             if item_type or item_tier:
-                output.append(f"Type: `{item_tier or 'Unknown'} {item_type or 'Unknown'}`")
+                output.append(
+                    f"Type: `{item_tier or 'Unknown'} {item_type or 'Unknown'}`"
+                )
             if item_info.get("icon"):
                 output.append(f"Icon: {item_info['icon']}")
 
         for scale_name, scale_values in item_scales.items():
             if not isinstance(scale_values, dict):
                 continue
-            lines = [f"{prettify_stat(stat)}: {value}%" for stat, value in scale_values.items()]
-            output.append(f"**{scale_name} Scale**\n```text\n{chr(10).join(lines)}\n```")
+            lines = [
+                f"{prettify_stat(stat)}: {value}%"
+                for stat, value in scale_values.items()
+            ]
+            output.append(
+                f"**{scale_name} Scale**\n```text\n{chr(10).join(lines)}\n```"
+            )
 
         self._send_text(message, "\n".join(output))
 
-    def _cmd_item_evaluate(self, message: Dict[str, Any], tokens: Sequence[str]) -> None:
+    def _cmd_item_evaluate(
+        self, message: Dict[str, Any], tokens: Sequence[str]
+    ) -> None:
         kv, positional = parse_kv_args(tokens)
         item_name = kv.get("item")
         stat_tokens: List[str] = []
@@ -1372,7 +1512,7 @@ class NoriZulipBot:
             expected = ", ".join(prettify_stat(stat) for stat, _ in ordered_scale)
             raise ValueError(
                 f"Provide stat percentages in this order:\n`{expected}`\n"
-                f"Example: `{self.prefix}item evaluate \"{canonical_name}\" 90 85 70`"
+                f'Example: `{self.prefix}item evaluate "{canonical_name}" 90 85 70`'
             )
 
         if len(stat_values) > len(ordered_scale):
@@ -1396,13 +1536,19 @@ class NoriZulipBot:
             f"Main scale weighted score: `{weighted_total:.2f}%`",
         ]
         if any(float(weight) < 0 for _, weight in ordered_scale):
-            output.append("Note: negative scale weights invert contribution for that stat.")
+            output.append(
+                "Note: negative scale weights invert contribution for that stat."
+            )
         output.append(f"```text\n{chr(10).join(rows)}\n```")
         self._send_text(message, "\n".join(output))
 
     def _cmd_item_pc_notice(self, message: Dict[str, Any]) -> None:
-        announcement_url = os.getenv("ANNOUNCEMENT_URL", "https://discord.com/channels/...")
-        recruitment_url = os.getenv("RECRUITMENT_URL", "https://discord.com/channels/...")
+        announcement_url = os.getenv(
+            "ANNOUNCEMENT_URL", "https://discord.com/channels/..."
+        )
+        recruitment_url = os.getenv(
+            "RECRUITMENT_URL", "https://discord.com/channels/..."
+        )
         output = (
             "**Pricechecker Temporarily Disabled**\n"
             "Pricechecking functions are temporarily disabled until the market crowdsources data and full integration is complete.\n"
@@ -1438,12 +1584,16 @@ class NoriZulipBot:
                 price_raw = positional[0]
         else:
             if len(positional) < 2:
-                raise ValueError(f"Usage: `{self.prefix}item sales <name> <price_in_stacks>`")
+                raise ValueError(
+                    f"Usage: `{self.prefix}item sales <name> <price_in_stacks>`"
+                )
             item_name = " ".join(positional[:-1]).strip()
             price_raw = positional[-1]
 
         if not item_name or not price_raw:
-            raise ValueError(f"Usage: `{self.prefix}item sales <name> <price_in_stacks>`")
+            raise ValueError(
+                f"Usage: `{self.prefix}item sales <name> <price_in_stacks>`"
+            )
 
         price = parse_float("price", price_raw)
         if price <= 0:
@@ -1454,7 +1604,9 @@ class NoriZulipBot:
         except Exception:
             canonical_name = item_name
 
-        seller = message.get("sender_full_name") or message.get("sender_email") or "unknown"
+        seller = (
+            message.get("sender_full_name") or message.get("sender_email") or "unknown"
+        )
         sales_data = self._load_json_file(self._sales_path, {})
         if not isinstance(sales_data, dict):
             sales_data = {}
@@ -1481,7 +1633,9 @@ class NoriZulipBot:
     def _normalize_lookup_key(value: str) -> str:
         return re.sub(r"[^a-z0-9]", "", value.lower())
 
-    def _cmd_item_lootpool(self, message: Dict[str, Any], tokens: Sequence[str]) -> None:
+    def _cmd_item_lootpool(
+        self, message: Dict[str, Any], tokens: Sequence[str]
+    ) -> None:
         kv, positional = parse_kv_args(tokens)
         region_lookup = kv.get("region")
         if not region_lookup and positional:
@@ -1496,7 +1650,9 @@ class NoriZulipBot:
 
         timestamp = payload.get("Timestamp")
         if isinstance(timestamp, (int, float)):
-            date_text = datetime.fromtimestamp(int(timestamp), timezone.utc).strftime("%Y-%m-%d")
+            date_text = datetime.fromtimestamp(int(timestamp), timezone.utc).strftime(
+                "%Y-%m-%d"
+            )
         else:
             date_text = "Unknown"
 
@@ -1509,7 +1665,9 @@ class NoriZulipBot:
                     break
             if not region_key:
                 available = ", ".join(sorted(loot.keys()))
-                raise ValueError(f"Unknown region `{region_lookup}`. Available regions: `{available}`")
+                raise ValueError(
+                    f"Unknown region `{region_lookup}`. Available regions: `{available}`"
+                )
 
             region_data = loot.get(region_key, {})
             if not isinstance(region_data, dict):
@@ -1567,11 +1725,15 @@ class NoriZulipBot:
         if not isinstance(payload, dict):
             return False
         for value in payload.values():
-            if isinstance(value, dict) and KNOWN_LOOTPOOL_KEYS.intersection(value.keys()):
+            if isinstance(value, dict) and KNOWN_LOOTPOOL_KEYS.intersection(
+                value.keys()
+            ):
                 return True
         return False
 
-    def _iter_lootpool_snapshots(self, payload: Any) -> Iterable[Tuple[Any, Dict[str, Any]]]:
+    def _iter_lootpool_snapshots(
+        self, payload: Any
+    ) -> Iterable[Tuple[Any, Dict[str, Any]]]:
         if isinstance(payload, dict):
             if "Loot" in payload and isinstance(payload["Loot"], dict):
                 yield payload.get("Timestamp"), payload["Loot"]
@@ -1591,7 +1753,9 @@ class NoriZulipBot:
                         yield index, value
 
     @staticmethod
-    def _search_lootpool_entries(loot_map: Dict[str, Any], item_lookup: str) -> List[Tuple[str, str]]:
+    def _search_lootpool_entries(
+        loot_map: Dict[str, Any], item_lookup: str
+    ) -> List[Tuple[str, str]]:
         matches: List[Tuple[str, str]] = []
         target = item_lookup.lower()
         for region, region_data in loot_map.items():
@@ -1624,8 +1788,12 @@ class NoriZulipBot:
             history_payload = self._load_json_file(self._lootpool_history_path, None)
             if history_payload:
                 history_available = True
-                for week_value, loot_map in self._iter_lootpool_snapshots(history_payload):
-                    for region, rarity in self._search_lootpool_entries(loot_map, lookup):
+                for week_value, loot_map in self._iter_lootpool_snapshots(
+                    history_payload
+                ):
+                    for region, rarity in self._search_lootpool_entries(
+                        loot_map, lookup
+                    ):
                         history_rows.append(("history", week_value, region, rarity))
 
         current_payload = self._api_get_json("/api/lootpool")
@@ -1633,7 +1801,9 @@ class NoriZulipBot:
             current_timestamp = current_payload.get("Timestamp")
             current_loot = current_payload.get("Loot", {})
             if isinstance(current_loot, dict):
-                for region, rarity in self._search_lootpool_entries(current_loot, lookup):
+                for region, rarity in self._search_lootpool_entries(
+                    current_loot, lookup
+                ):
                     history_rows.append(("current", current_timestamp, region, rarity))
 
         if not history_rows:
@@ -1673,21 +1843,77 @@ class NoriZulipBot:
         if isinstance(week_value, str) and week_value.isdigit():
             return int(week_value)
         try:
-            return int(datetime.fromisoformat(str(week_value)).replace(tzinfo=timezone.utc).timestamp())
+            return int(
+                datetime.fromisoformat(str(week_value))
+                .replace(tzinfo=timezone.utc)
+                .timestamp()
+            )
         except ValueError:
             return 0
 
     @staticmethod
     def _format_week_value(week_value: Any) -> str:
         if isinstance(week_value, (int, float)):
-            return datetime.fromtimestamp(int(week_value), timezone.utc).strftime("%Y-%m-%d")
+            return datetime.fromtimestamp(int(week_value), timezone.utc).strftime(
+                "%Y-%m-%d"
+            )
         if isinstance(week_value, str) and week_value.isdigit():
-            return datetime.fromtimestamp(int(week_value), timezone.utc).strftime("%Y-%m-%d")
+            return datetime.fromtimestamp(int(week_value), timezone.utc).strftime(
+                "%Y-%m-%d"
+            )
         try:
             parsed = datetime.fromisoformat(str(week_value))
             return parsed.strftime("%Y-%m-%d")
         except ValueError:
             return str(week_value)
+
+    def _cmd_build(self, message: Dict[str, Any], tokens: Sequence[str]) -> None:
+        """Handle build related commands (currently only search)."""
+        if not tokens:
+            self._send_text(message, f"Usage: `{self.prefix}build search <keywords>`")
+            return
+
+        subcommand = tokens[0].lower()
+        if subcommand == "search":
+            keywords = tokens[1:]
+            if not keywords:
+                self._send_text(
+                    message, f"Usage: `{self.prefix}build search <keywords>`"
+                )
+                return
+            try:
+                import asyncio
+
+                search_result = asyncio.run(async_build_file_search(list(keywords)))
+            except Exception as error:
+                raise ValueError(f"Build search failed: {error}")
+            builds = (
+                search_result.get("Result", [])
+                if isinstance(search_result, dict)
+                else []
+            )
+            if not builds:
+                self._send_text(message, "No builds found.")
+                return
+            lines = [f"**Build Search Results ({len(builds)})**"]
+            for entry in builds[:50]:
+                for name, data in entry.items():
+                    tags = data.get("tag", "")
+                    classes = data.get("class", data.get("classes", ""))
+                    link = data.get("link") or data.get("url") or data.get("source")
+                    snippet = ""
+                    if classes:
+                        snippet += f"[{classes}] "
+                    if tags:
+                        snippet += f"({tags}) "
+                    line = f"- **{name}** {snippet}".rstrip()
+                    if link:
+                        line += f": {link}"
+                    lines.append(line)
+            self._send_text(message, "\n".join(lines))
+            return
+
+        raise ValueError(f"Unknown `build` subcommand: `{subcommand}`")
 
     def _dispatch(self, message: Dict[str, Any], command_text: str) -> None:
         try:
@@ -1717,7 +1943,9 @@ class NoriZulipBot:
             return
         if root == "guild":
             if len(tokens) < 2:
-                self._send_text(message, f"Usage: `{self.prefix}guild <prefix_or_name>`")
+                self._send_text(
+                    message, f"Usage: `{self.prefix}guild <prefix_or_name>`"
+                )
                 return
             self._execute_command(message, self._cmd_guild, " ".join(tokens[1:]))
             return
@@ -1739,6 +1967,9 @@ class NoriZulipBot:
         if root == "lb":
             self._execute_command(message, self._cmd_lb, tokens[1:])
             return
+        if root == "build":
+            self._execute_command(message, self._cmd_build, tokens[1:])
+            return
         if root == "item":
             self._execute_command(message, self._cmd_item, tokens[1:])
             return
@@ -1758,7 +1989,9 @@ class NoriZulipBot:
         mentioned = bool(message.get("mentioned")) or (
             isinstance(flags, list) and "mentioned" in flags
         )
-        if not mentioned:
+        if not mentioned and not any(
+            alias.lower() in lowered for alias in BOT_MENTION_ALIASES
+        ):
             return None
         candidate = strip_leading_mentions(content)
         if candidate == content:
@@ -1777,6 +2010,15 @@ class NoriZulipBot:
         first_token = candidate.split(maxsplit=1)[0].lower()
         if first_token in NORI_COMMAND_ROOTS:
             return candidate
+
+        # Fallback: manually scan for alias mentions anywhere in the message
+        for alias in BOT_MENTION_ALIASES:
+            if alias.lower() in lowered:
+                # Remove everything up to and including the alias
+                alias_index = lowered.find(alias.lower())
+                after_alias = content[alias_index + len(alias) :].lstrip(" \t,:;.-")
+                if after_alias:
+                    return after_alias
         return None
 
     def run(self) -> None:
@@ -1789,11 +2031,16 @@ class NoriZulipBot:
                     time.sleep(1)
                     continue
                 for event in events.get("events", []):
-                    last_event_id = max(last_event_id, int(event.get("id", last_event_id)))
+                    last_event_id = max(
+                        last_event_id, int(event.get("id", last_event_id))
+                    )
                     if event.get("type") != "message":
                         continue
                     message = event.get("message", {})
-                    if self.self_email and message.get("sender_email") == self.self_email:
+                    if (
+                        self.self_email
+                        and message.get("sender_email") == self.self_email
+                    ):
                         continue
                     command_text = self._extract_command(message)
                     if not command_text:
