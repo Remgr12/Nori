@@ -20,7 +20,6 @@ from lib.guild_utils import guild_stats
 from lib.player_utils import player_stats
 from lib.server_utils import get_server, get_uptime, soul_timer
 from lib.tower_utils import hq_stats, tower_stats
-from lib.build_recipe_utils import build_file_search as async_build_file_search
 
 
 LOGGER = logging.getLogger("nori-zulip")
@@ -1875,12 +1874,56 @@ class NoriZulipBot:
 
         subcommand = tokens[0].lower()
         if subcommand == "search":
-            keywords = tokens[1:]
-            if not keywords:
+            kv, positional = parse_kv_args(tokens[1:])
+            if "keyword" in kv:
+                keyword = kv.pop("keyword")
+            elif positional:
+                keyword = " ".join(positional).strip()
+            else:
                 self._send_text(
-                    message, f"Usage: `{self.prefix}build search <keywords>`"
+                    message,
+                    f"Usage: `{self.prefix}build search <keyword> [class=Archer,Shaman]`",
                 )
                 return
+
+            class_types_raw = (
+                kv.get("class") or kv.get("classes") or kv.get("class_types")
+            )
+            if class_types_raw:
+                class_types = [
+                    c.strip() for c in re.split(r"[, ]+", class_types_raw) if c.strip()
+                ]
+            else:
+                class_types = []
+
+            payload: Dict[str, Any] = {"keyword": keyword}
+            if class_types:
+                payload["class_types"] = class_types
+
+            try:
+                search_result = self._api_post_json("/api/build/search", payload)
+            except Exception as error:
+                raise ValueError(f"Build search failed: {error}")
+
+            if not isinstance(search_result, list) or not search_result:
+                self._send_text(message, "No builds found.")
+                return
+
+            lines = [f"**Build Search Results ({len(search_result)})**"]
+            for entry in search_result[:50]:
+                name = entry.get("name", "Unknown")
+                cls = entry.get("class", "?")
+                tags = entry.get("tag", "")
+                link = entry.get("link")
+                snippet = f"[{cls}] " if cls else ""
+                if tags:
+                    snippet += f"({tags}) "
+                line = f"- **{name}** {snippet}".rstrip()
+                if link:
+                    line += f": {link}"
+                lines.append(line)
+            self._send_text(message, "\n".join(lines))
+            return
             try:
                 import asyncio
 
